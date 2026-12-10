@@ -2,11 +2,9 @@
 
 This demo shows how a gateway limits what an AI agent can do with its tools. It is built the way it argues agents should be run: least privilege, deny by default, and a log of every action.
 
-The secret and commit protections below are in place now. The gateway, rate limits, and fake-data generator land with the features, built to the rules described here.
-
 ## Secrets stay on the server
 
-- The LLM API key (`ANTHROPIC_API_KEY`, or the key for whichever provider `LLM_MODEL` names) lives in the host's secret store (Amp secrets on the deployed Box) and reach the server as environment variables. They are never in the repo, the browser bundle, API responses, the audit log, or recorded replays.
+- The LLM API key (`ANTHROPIC_API_KEY`, or the key for whichever provider `LLM_MODEL` names) lives in the host's secret store (Amp secrets on the deployed Box) and reaches the server as an environment variable. It is never in the repo, the browser bundle, API responses, the audit log, or recorded replays.
 - One module, `src/server/config.ts`, reads the environment and validates it. The browser gets only feature flags, such as whether live runs are available.
 - `.gitignore` blocks `.env` files and key material. `.env.example` lists names with empty values.
 
@@ -23,7 +21,9 @@ The secret and commit protections below are in place now. The gateway, rate limi
 
 ## Live runs are capped
 
-- The "Run it live" button calls a paid LLM API, so the server enforces hard limits: a small number of runs per IP per hour and a global daily cap (`LIVE_RUNS_PER_IP_PER_HOUR`, `LIVE_RUNS_PER_DAY`). Each run also has a fixed step limit and a token limit.
+- The "Run it live" button calls a paid LLM API, so the server enforces hard limits: one live run at a time, 3 runs per client per hour, and 50 per day across everyone (`LIVE_RUNS_PER_IP_PER_HOUR`, `LIVE_RUNS_PER_DAY`). Each run also stops after 8 model steps or 150,000 input tokens.
+- The client is identified by the rightmost `X-Forwarded-For` entry, the one the hosting proxy appends, so a caller cannot reset their limit by sending their own header. The daily cap holds even if they change IP.
+- The run endpoint accepts only JSON, which forces a CORS preflight, so another website cannot start a paid run from a hidden form.
 - The owner sets a spend cap with the LLM provider as a second limit outside the app.
 - Replay mode plays a recorded run and makes no API calls, so the default demo costs nothing.
 
@@ -35,7 +35,8 @@ The secret and commit protections below are in place now. The gateway, rate limi
 ## Dependencies
 
 - pnpm runs install scripts only for allowlisted packages (`pnpm-workspace.yaml`).
-- The server sends standard security headers on every response.
+- The server sends standard security headers on every response, including a Content Security Policy that allows scripts, styles, and connections only from its own origin.
+- The page renders tool output and model text as text, never as HTML.
 
 ## Reporting
 

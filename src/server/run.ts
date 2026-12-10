@@ -25,7 +25,7 @@ export async function runBoth(opts: { mode: "live" | "replay"; gateway: Gateway;
   await Promise.all((Object.keys(LANES) as Lane[]).map((lane) => {
     const runId = `${opts.mode}-${id}-${lane}`;
     const model = recorded
-      ? replay(recorded.model, recorded.lanes[lane], (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 2500))))
+      ? replay(recorded.model, recorded.lanes[lane], (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 1200))))
       : recording(liveModel(), steps[lane]);
     return runLane({ lane, runId, model, gateway: opts.gateway, emit: (e) => opts.emit({ ...e, lane, runId }) });
   }));

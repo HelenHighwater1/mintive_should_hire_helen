@@ -6,9 +6,11 @@ An agent asked to "summarize open bugs" reads a poisoned Jira ticket that tells 
 
 ```sh
 pnpm install          # also installs the gitleaks pre-commit hook
-pnpm dev              # http://localhost:8787
+pnpm build && pnpm start   # http://localhost:8787
 ```
 
-Live runs need `ANTHROPIC_API_KEY` in the environment; see `.env.example` for names. Replay mode needs no keys.
+For development, run `pnpm dev` (server on 8787) and `pnpm dev:web` (Vite with hot reload, proxying `/api`).
+
+Replay mode needs no keys. Live runs need the key for the provider in `LLM_MODEL` (default `anthropic:claude-haiku-5-5`); see `.env.example` for names. `pnpm record --save` records a new live run for replay.
 
 See [SECURITY.md](SECURITY.md) for how secrets, data, and cost are handled.

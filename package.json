@@ -11,7 +11,9 @@
     "start": "tsx src/server/index.ts",
     "typecheck": "tsc --noEmit",
     "secrets:scan": "gitleaks git --redact --no-banner --config .gitleaks.toml",
-    "record": "tsx src/scripts/record.ts"
+    "record": "tsx src/scripts/record.ts",
+    "build": "vite build",
+    "dev:web": "vite"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.119",
