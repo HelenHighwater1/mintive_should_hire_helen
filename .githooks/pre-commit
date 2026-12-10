@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Blocks any commit whose staged changes contain a secret.
+# Installed by `pnpm install` (the "prepare" script sets core.hooksPath).
+set -euo pipefail
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed, so this commit is blocked." >&2
+  echo "Install it: https://github.com/gitleaks/gitleaks#installing (or run .agents/setup)." >&2
+  exit 1
+fi
+
+exec gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml

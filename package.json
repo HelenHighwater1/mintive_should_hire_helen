@@ -1,0 +1,41 @@
+{
+  "name": "mintive-gateway-demo",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
+    "dev": "tsx watch src/server/index.ts",
+    "start": "tsx src/server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "secrets:scan": "gitleaks git --redact --no-banner --config .gitleaks.toml",
+    "record": "tsx src/scripts/record.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.119",
+    "@ai-sdk/google": "^4.0.137",
+    "@ai-sdk/openai": "^4.0.133",
+    "@ai-sdk/provider": "^4.0.40",
+    "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ai": "^7.1.4",
+    "hono": "^5.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

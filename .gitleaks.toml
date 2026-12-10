@@ -1,0 +1,5 @@
+# Gitleaks config: the default rule set plus no allowlist exceptions.
+# If a fake-data fixture ever trips a rule, allowlist that one path here with a comment
+# saying why, rather than weakening the rules.
+[extend]
+useDefault = true

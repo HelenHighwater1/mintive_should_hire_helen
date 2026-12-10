@@ -1,0 +1,27 @@
+# Secrets: real values live in Amp secrets or the host's env, never in the repo.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# Dependencies and builds
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Runtime data (generated fake data, audit logs, recorded runs in progress)
+data/*.db
+data/*.db-*
+*.sqlite
+*.log
+
+# Local tooling and editors
+.amp/in/
+.DS_Store
+.vscode/
+.idea/

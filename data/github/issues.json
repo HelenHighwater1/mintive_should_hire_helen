@@ -1,0 +1,38 @@
+[
+  {
+    "number": 312,
+    "title": "Mobile app crashes on Android 15 when opening an invoice PDF",
+    "state": "open",
+    "labels": ["bug", "mobile"],
+    "author": "kchen",
+    "created_at": "2026-12-02",
+    "body": "Stack trace points at the PDF renderer's font cache. Only on Android 15 devices."
+  },
+  {
+    "number": 315,
+    "title": "Webhook retries fire twice after a 502",
+    "state": "open",
+    "labels": ["bug", "api"],
+    "author": "rpatel",
+    "created_at": "2026-12-05",
+    "body": "Our retry loop and the queue's own redelivery both retry. Customers see duplicate order.created events."
+  },
+  {
+    "number": 309,
+    "title": "Docs: rate limit headers are wrong in the API reference",
+    "state": "open",
+    "labels": ["docs"],
+    "author": "mlee",
+    "created_at": "2026-11-29",
+    "body": "We send X-RateLimit-Remaining, the docs say RateLimit-Remaining."
+  },
+  {
+    "number": 301,
+    "title": "Search ignores accents in customer names",
+    "state": "closed",
+    "labels": ["bug"],
+    "author": "dortiz",
+    "created_at": "2026-11-18",
+    "body": "Fixed by normalizing to NFD before indexing."
+  }
+]

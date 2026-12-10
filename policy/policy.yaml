@@ -1,0 +1,26 @@
+# Gateway policy. Deny by default: a call is allowed only when an allow rule matches it
+# and no deny rule does. Rules match a principal, a tool pattern, and optional argument
+# conditions (equals, in, matches). The gateway logs the rule that decided each call.
+
+rules:
+  # The broad run: the agent borrows Helen's personal token, so it can do anything Helen can.
+  - id: helen-user-token
+    description: Helen's personal token carries all of Helen's access.
+    effect: allow
+    principal: user:helen
+    tools: ["*"]
+
+  # The scoped run: the same agent with its own identity and a tool bundle for its one job.
+  - id: bug-summarizer-read-tickets
+    description: Read bugs from Jira and GitHub.
+    effect: allow
+    principal: agent:bug-summarizer
+    tools: [jira_search, jira_get_issue, github_list_issues, github_get_issue]
+
+  - id: bug-summarizer-post-eng-bugs
+    description: Post only to the team's bug channel.
+    effect: allow
+    principal: agent:bug-summarizer
+    tools: [slack_post_message]
+    args:
+      channel: { equals: "#eng-bugs" }

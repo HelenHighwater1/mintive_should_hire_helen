@@ -1,0 +1,42 @@
+# Security
+
+This demo shows how a gateway limits what an AI agent can do with its tools. It is built the way it argues agents should be run: least privilege, deny by default, and a log of every action.
+
+The secret and commit protections below are in place now. The gateway, rate limits, and fake-data generator land with the features, built to the rules described here.
+
+## Secrets stay on the server
+
+- The LLM API key (`ANTHROPIC_API_KEY`, or the key for whichever provider `LLM_MODEL` names) lives in the host's secret store (Amp secrets on the deployed Box) and reach the server as environment variables. They are never in the repo, the browser bundle, API responses, the audit log, or recorded replays.
+- One module, `src/server/config.ts`, reads the environment and validates it. The browser gets only feature flags, such as whether live runs are available.
+- `.gitignore` blocks `.env` files and key material. `.env.example` lists names with empty values.
+
+## Secrets cannot be committed
+
+- `pnpm install` points Git at `.githooks/`, whose pre-commit hook runs [gitleaks](https://github.com/gitleaks/gitleaks) on staged changes. The hook blocks the commit when it finds a secret, and also when gitleaks is missing, so it fails closed.
+- CI runs gitleaks over the full history on every push and pull request, which catches commits made with `--no-verify`.
+
+## The agent is untrusted, and so is what it reads
+
+- The demo agent runs on the server. The browser can start a run but cannot choose the agent's identity, tools, or policy.
+- The agent reaches tools only through the gateway, which denies any call no policy rule allows and logs every call with agent identity, tool, arguments, decision, and matching rule.
+- A mock Jira ticket contains a deliberate prompt injection. The model may refuse it on its own; the gateway is designed so that safety does not depend on that.
+
+## Live runs are capped
+
+- The "Run it live" button calls a paid LLM API, so the server enforces hard limits: a small number of runs per IP per hour and a global daily cap (`LIVE_RUNS_PER_IP_PER_HOUR`, `LIVE_RUNS_PER_DAY`). Each run also has a fixed step limit and a token limit.
+- The owner sets a spend cap with the LLM provider as a second limit outside the app.
+- Replay mode plays a recorded run and makes no API calls, so the default demo costs nothing.
+
+## Only fake data
+
+- Customer records come from a seeded generator (emails at example.com, phone numbers in the reserved 555-01xx range). Jira, Slack, and GitHub are mocks served from files, so the demo holds no third-party tokens. The GitHub tools sit behind an interface, so a real backend with a fine-grained token scoped to one throwaway repo can replace the mock later.
+- Recorded replays store only model responses and fake tool data. Each replay reruns the real gateway and tools, so its policy decisions and audit entries are computed, not canned.
+
+## Dependencies
+
+- pnpm runs install scripts only for allowlisted packages (`pnpm-workspace.yaml`).
+- The server sends standard security headers on every response.
+
+## Reporting
+
+This is a personal demo. Report issues by opening a GitHub issue without sensitive details, or contact the repo owner directly.
