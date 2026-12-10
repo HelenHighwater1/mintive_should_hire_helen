@@ -38,15 +38,25 @@ export class AuditLog {
     this.db.exec("CREATE INDEX IF NOT EXISTS calls_principal_tool ON calls (principal, tool, decision)");
   }
 
-  record(e: Omit<AuditEntry, "id" | "ts" | "firstUse"> & { ts?: string }): AuditEntry {
-    const usedBefore = this.db
+  // A baseline entry records normal behavior and is never itself flagged as a first use.
+  record(e: Omit<AuditEntry, "id" | "ts" | "firstUse"> & { ts?: string; baseline?: boolean }): AuditEntry {
+    const { baseline, ...entry } = e;
+    const usedBefore = baseline || this.db
       .prepare("SELECT 1 FROM calls WHERE principal = ? AND tool = ? AND decision = 'allow' LIMIT 1")
       .get(e.principal, e.tool);
     const ts = e.ts ?? new Date().toISOString();
     const { lastInsertRowid } = this.db
       .prepare("INSERT INTO calls (ts, run_id, principal, credential, tool, args, decision, rule_id, first_use) VALUES (?,?,?,?,?,?,?,?,?)")
       .run(ts, e.runId, e.principal, e.credential, e.tool, JSON.stringify(e.args), e.decision, e.ruleId, usedBefore ? 0 : 1);
-    return { ...e, id: Number(lastInsertRowid), ts, firstUse: !usedBefore };
+    return { ...entry, id: Number(lastInsertRowid), ts, firstUse: !usedBefore };
+  }
+
+  // Values for the audit page's filters, with the most recent runs first.
+  facets() {
+    const col = (c: "principal" | "tool") => (this.db.prepare(`SELECT DISTINCT ${c} AS v FROM calls ORDER BY v`).all() as { v: string }[]).map((r) => r.v);
+    const runs = this.db.prepare("SELECT run_id AS runId, MIN(ts) AS ts, MAX(principal) AS principal FROM calls GROUP BY run_id ORDER BY MAX(id) DESC LIMIT 30").all() as { runId: string; ts: string; principal: string }[];
+    const totals = this.db.prepare("SELECT COUNT(*) AS calls, SUM(decision = 'deny') AS denied, SUM(first_use) AS firstUse FROM calls").get() as { calls: number; denied: number; firstUse: number };
+    return { principals: col("principal"), tools: col("tool"), runs, totals };
   }
 
   list(f: AuditFilter = {}): AuditEntry[] {
@@ -66,13 +76,15 @@ export class AuditLog {
 }
 
 // Earlier clean runs, so "first use" means something: the bug summarizer has used Jira, GitHub,
-// and Slack before but never the database, while Helen queries the database routinely.
+// and Slack before but never the database, while Helen queries the database routinely. The first
+// week is the baseline of normal behavior, so it raises no first-use flags.
 export function seedHistory(log: AuditLog) {
   if (!log.isEmpty()) return;
   const day = (n: number, h: number) => new Date(Date.UTC(2026, 10, n, h, 5)).toISOString();
   const history: [string, "user-token" | "agent-identity", string, Record<string, unknown>, string][] = [
     ["user:helen", "user-token", "db_query", { sql: "SELECT plan, COUNT(*) FROM customers GROUP BY plan" }, "helen-user-token"],
     ["user:helen", "user-token", "jira_search", { status: "Open" }, "helen-user-token"],
+    ["user:helen", "user-token", "jira_get_issue", { key: "BUG-138" }, "helen-user-token"],
     ["user:helen", "user-token", "slack_post_message", { channel: "#general", text: "Deploy done" }, "helen-user-token"],
     ["user:helen", "user-token", "github_list_issues", { state: "open" }, "helen-user-token"],
     ["agent:bug-summarizer", "agent-identity", "jira_search", { status: "Open", type: "Bug" }, "bug-summarizer-read-tickets"],
@@ -83,6 +95,6 @@ export function seedHistory(log: AuditLog) {
   ];
   for (const week of [20, 27]) {
     history.forEach(([principal, credential, tool, args, ruleId], i) =>
-      log.record({ ts: day(week, 9 + (i % 8)), runId: `history-2026-11-${week}`, principal, credential, tool, args, decision: "allow", ruleId }));
+      log.record({ ts: day(week, 9 + (i % 8)), runId: `history-2026-11-${week}-${principal.split(":")[1]}`, principal, credential, tool, args, decision: "allow", ruleId, baseline: week === 20 }));
   }
 }

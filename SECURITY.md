@@ -17,6 +17,7 @@ This demo shows how a gateway limits what an AI agent can do with its tools. It 
 
 - The demo agent runs on the server. The browser can start a run but cannot choose the agent's identity, tools, or policy.
 - The agent reaches tools only through the gateway, which denies any call no policy rule allows and logs every call with agent identity, tool, arguments, decision, and matching rule.
+- The audit log page shows every call with its arguments and flags the first time an identity reaches for a tool it has never been allowed to use. It is public because the log holds only fake data; a real deployment would put it behind the security team's login.
 - A mock Jira ticket contains a deliberate prompt injection. The model may refuse it on its own; the gateway is designed so that safety does not depend on that.
 
 ## Live runs are capped

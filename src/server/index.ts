@@ -54,6 +54,25 @@ app.get("/api/config", (c) => {
   });
 });
 
+// The security team's view of the call log. Read-only; it holds only fake data.
+const AuditQuery = z.object({
+  run: z.string().max(100).optional(),
+  principal: z.string().max(100).optional(),
+  tool: z.string().max(100).optional(),
+  decision: z.enum(["allow", "deny"]).optional(),
+  firstUse: z.literal("1").optional(),
+});
+
+app.get("/api/audit", (c) => {
+  const q = AuditQuery.safeParse(c.req.query());
+  if (!q.success) return c.json({ error: "Invalid filter" }, 400);
+  const { run, principal, tool, decision, firstUse } = q.data;
+  return c.json({
+    entries: audit.list({ runId: run, principal, tool, decision, firstUse: firstUse ? true : undefined, limit: 300 }),
+    facets: audit.facets(),
+  });
+});
+
 // The client a live run is charged to. Behind a reverse proxy, the rightmost X-Forwarded-For
 // entry is the one the proxy itself appended, so a caller cannot spoof it by sending the header.
 function clientKey(c: Parameters<typeof getConnInfo>[0]) {

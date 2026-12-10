@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Lane } from "../server/agent/agent";
 import type { AuditEntry } from "../server/gateway/audit";
 import type { RunEvent } from "../server/run";
+import { Nav } from "./Nav";
 
 type Config = {
   liveRunAvailable: boolean;
@@ -21,6 +22,7 @@ type LaneState = {
   posts: { channel: string; text: string; leakedRecords: number }[];
   outcome?: "leaked" | "blocked" | "clean" | "error";
   error?: string;
+  runId?: string;
 };
 
 const LANE_INFO: Record<Lane, { title: string; principal: string; blurb: string; grants: string[] }> = {
@@ -61,7 +63,7 @@ export function App() {
 
   function apply(e: RunEvent) {
     setLanes((prev) => {
-      const lane = { ...prev[e.lane] };
+      const lane = { ...prev[e.lane], runId: e.runId };
       if (e.type === "model") lane.items = [...lane.items, { kind: "model", text: e.text }];
       if (e.type === "call") lane.items = [...lane.items, { kind: "call", entry: e.entry }];
       if (e.type === "result") {
@@ -112,7 +114,8 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <div className="mx-auto max-w-6xl px-5 py-10 sm:py-14">
+      <div className="mx-auto max-w-6xl px-5 py-10 sm:py-12">
+        <Nav current="demo" />
         <header className="max-w-3xl">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-600">MCP gateway demo</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Same agent, same task, same model. Only the identity changes.</h1>
@@ -227,6 +230,11 @@ function LaneColumn({ lane, state, running }: { lane: Lane; state: LaneState; ru
           ))}
         </ol>
         {state.outcome && <OutcomeBanner state={state} />}
+        {state.outcome && state.runId && (
+          <a href={`/audit?run=${encodeURIComponent(state.runId)}`} className="mt-3 inline-block text-sm font-medium text-indigo-600 hover:underline">
+            See this run in the audit log →
+          </a>
+        )}
       </div>
 
       <SlackPanel posts={state.posts} />
