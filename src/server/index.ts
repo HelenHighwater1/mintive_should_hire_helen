@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -16,10 +17,10 @@ import { LiveRunLimiter } from "./limits.js";
 import { loadRecording, runBoth, type RunEvent } from "./run.js";
 
 const policy = loadPolicy();
-const audit = new AuditLog();
+const audit = new AuditLog(join(config.DATA_DIR, "audit.db"));
 seedHistory(audit);
 const gateway = new Gateway(() => policy, audit);
-const limiter = new LiveRunLimiter(config.LIVE_RUNS_PER_IP_PER_HOUR, config.LIVE_RUNS_PER_DAY);
+const limiter = new LiveRunLimiter(config.LIVE_RUNS_PER_IP_PER_HOUR, config.LIVE_RUNS_PER_DAY, join(config.DATA_DIR, "limits.db"));
 
 const app = new Hono();
 
@@ -73,11 +74,13 @@ app.get("/api/audit", (c) => {
   });
 });
 
-// The client a live run is charged to. Behind a reverse proxy, the rightmost X-Forwarded-For
-// entry is the one the proxy itself appended, so a caller cannot spoof it by sending the header.
+// The client a live run is charged to. On Fly.io, the edge sets Fly-Client-IP to the real client
+// address and overwrites any value the caller sent. Elsewhere, the rightmost X-Forwarded-For entry
+// is the one the nearest proxy appended, so a caller cannot choose it either.
 function clientKey(c: Parameters<typeof getConnInfo>[0]) {
+  const fly = config.FLY_APP_NAME ? c.req.header("fly-client-ip") : undefined;
   const forwarded = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim();
-  return forwarded || getConnInfo(c).remote.address || "unknown";
+  return fly || forwarded || getConnInfo(c).remote.address || "unknown";
 }
 
 // Starts both lanes and streams their events as server-sent events. The browser chooses only
@@ -117,6 +120,6 @@ app.post("/api/runs", bodyLimit({ maxSize: 1024 }), async (c) => {
 app.use("/*", serveStatic({ root: "dist/web" }));
 app.get("*", serveStatic({ path: "dist/web/index.html" }));
 
-serve({ fetch: app.fetch, port: config.PORT }, ({ port }) => {
+serve({ fetch: app.fetch, port: config.PORT, hostname: "0.0.0.0" }, ({ port }) => {
   console.log(`gateway demo listening on :${port}`);
 });

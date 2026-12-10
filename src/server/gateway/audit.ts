@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 export type AuditEntry = {
@@ -29,7 +30,7 @@ export class AuditLog {
   private db: DatabaseSync;
 
   constructor(path = "data/audit.db") {
-    if (path !== ":memory:") mkdirSync("data", { recursive: true });
+    if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
     this.db.exec(`CREATE TABLE IF NOT EXISTS calls (
       id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, run_id TEXT NOT NULL, principal TEXT NOT NULL,

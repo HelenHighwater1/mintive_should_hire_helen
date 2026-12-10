@@ -4,6 +4,10 @@ import { z } from "zod";
 // return value and are never logged, serialized to the browser, or written to the audit log.
 const Env = z.object({
   PORT: z.coerce.number().int().default(8787),
+  // Writable storage for the audit log and live-run counts. On Fly.io this is a volume.
+  DATA_DIR: z.string().default("data"),
+  // Set by Fly.io on its machines. Only then is the Fly-Client-IP header trustworthy.
+  FLY_APP_NAME: z.string().optional(),
   // One setting picks the model for both demo runs: "provider:model".
   LLM_MODEL: z.string().regex(/^(anthropic|openai|google):.+$/).default("anthropic:claude-haiku-5-5"),
   ANTHROPIC_API_KEY: z.string().min(1).optional(),

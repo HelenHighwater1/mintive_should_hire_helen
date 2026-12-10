@@ -1,0 +1,10 @@
+# Keep secrets, local state, and build output out of the image build context.
+.env
+.env.*
+.git
+.amp
+node_modules
+dist
+data/*.db
+data/*.db-*
+*.log
