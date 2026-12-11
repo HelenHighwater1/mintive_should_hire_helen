@@ -1,0 +1,34 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Tests and the smoke check must never depend on a real provider key.
+      ANTHROPIC_API_KEY: ""
+      OPENAI_API_KEY: ""
+      GOOGLE_GENERATIVE_AI_API_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.0.0 # matches the Dockerfile
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26 # matches the production image
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - name: Smoke-test the built server with a replay
+        run: |
+          DATA_DIR=$(mktemp -d) PORT=8787 pnpm start > server.log 2>&1 &
+          bash .github/smoke.sh http://localhost:8787
+      - if: failure()
+        run: cat server.log

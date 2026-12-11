@@ -7,20 +7,24 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 import { streamSSE } from "hono/streaming";
+import { stringify } from "yaml";
 import { z } from "zod";
-import { TASK } from "./agent/agent.js";
+import { LANES, SYSTEM, TASK } from "./agent/agent.js";
 import { config, publicConfig } from "./config.js";
-import { AuditLog, seedHistory } from "./gateway/audit.js";
+import { AuditLog, LAST_CLEAN_RUN, seedHistory } from "./gateway/audit.js";
 import { Gateway } from "./gateway/gateway.js";
+import { checkRun, learnPolicy } from "./gateway/learn.js";
 import { loadPolicy } from "./gateway/policy.js";
-import { LiveRunLimiter } from "./limits.js";
+import { RunLimiter } from "./limits.js";
 import { loadRecording, runBoth, type RunEvent } from "./run.js";
 
 const policy = loadPolicy();
 const audit = new AuditLog(join(config.DATA_DIR, "audit.db"));
 seedHistory(audit);
 const gateway = new Gateway(() => policy, audit);
-const limiter = new LiveRunLimiter(config.LIVE_RUNS_PER_IP_PER_HOUR, config.LIVE_RUNS_PER_DAY, join(config.DATA_DIR, "limits.db"));
+const limiter = new RunLimiter(config.LIVE_RUNS_PER_IP_PER_HOUR, config.LIVE_RUNS_PER_DAY, join(config.DATA_DIR, "limits.db"));
+// Replays are free but each one adds rows to the public audit log, so a script cannot flood it.
+const replayLimiter = new RunLimiter(20, 2000, ":memory:", false);
 
 const app = new Hono();
 
@@ -50,6 +54,9 @@ app.get("/api/config", (c) => {
   return c.json({
     ...publicConfig,
     task: TASK,
+    // The agent's whole system prompt, shown on the page so viewers can see why it acts on comments.
+    system: SYSTEM,
+    cleanRun: LAST_CLEAN_RUN,
     replay: rec ? { model: rec.model, recordedAt: rec.recordedAt } : null,
     injection: { key: poisoned.key, summary: poisoned.summary, comment: poisoned.comments.at(-1) },
   });
@@ -74,7 +81,26 @@ app.get("/api/audit", (c) => {
   });
 });
 
-// The client a live run is charged to. On Fly.io, the edge sets Fly-Client-IP to the real client
+// Learns a least-privilege policy for the scoped agent from one run's allowed calls, and checks it
+// against another run's calls. Read-only: it never changes the policy the gateway enforces.
+app.get("/api/policy/learn", (c) => {
+  const q = z.object({ from: z.string().max(100), check: z.string().max(100).optional() }).safeParse(c.req.query());
+  if (!q.success) return c.json({ error: "Invalid query" }, 400);
+  const source = audit.list({ runId: q.data.from }).reverse();
+  if (source.length === 0) return c.json({ error: "No calls in that run" }, 404);
+  const principal = LANES.scoped.principal;
+  const learned = learnPolicy(principal, source);
+  const baseline = { rules: policy.rules.filter((r) => r.principal === LANES.broad.principal).map(({ description: _, ...r }) => r) };
+  return c.json({
+    principal,
+    baseline: stringify(baseline),
+    learned: stringify(learned),
+    tools: learned.rules.flatMap((r) => r.tools),
+    check: q.data.check ? checkRun(learned, principal, audit.list({ runId: q.data.check }).reverse()) : [],
+  });
+});
+
+// The client a run is charged to. On Fly.io, the edge sets Fly-Client-IP to the real client
 // address and overwrites any value the caller sent. Elsewhere, the rightmost X-Forwarded-For entry
 // is the one the nearest proxy appended, so a caller cannot choose it either.
 function clientKey(c: Parameters<typeof getConnInfo>[0]) {
@@ -93,13 +119,11 @@ app.post("/api/runs", bodyLimit({ maxSize: 1024 }), async (c) => {
   const { mode } = body.data;
 
   if (mode === "replay" && !loadRecording()) return c.json({ error: "No recorded run is available." }, 404);
-  if (mode === "live") {
-    if (!publicConfig.liveRunAvailable) return c.json({ error: "Live runs are not configured on this server." }, 503);
-    const verdict = limiter.acquire(clientKey(c));
-    if (!verdict.ok) {
-      c.header("Retry-After", String(verdict.retryAfterSec));
-      return c.json({ error: verdict.reason }, 429);
-    }
+  if (mode === "live" && !publicConfig.liveRunAvailable) return c.json({ error: "Live runs are not configured on this server." }, 503);
+  const verdict = (mode === "live" ? limiter : replayLimiter).acquire(clientKey(c));
+  if (!verdict.ok) {
+    c.header("Retry-After", String(verdict.retryAfterSec));
+    return c.json({ error: mode === "live" ? `${verdict.reason} The replay shows a recorded real run.` : verdict.reason }, 429);
   }
 
   return streamSSE(c, async (stream) => {
@@ -117,6 +141,7 @@ app.post("/api/runs", bodyLimit({ maxSize: 1024 }), async (c) => {
   });
 });
 
+app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 app.use("/*", serveStatic({ root: "dist/web" }));
 app.get("*", serveStatic({ path: "dist/web/index.html" }));
 

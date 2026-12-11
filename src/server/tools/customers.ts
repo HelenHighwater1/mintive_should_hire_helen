@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { constants, DatabaseSync } from "node:sqlite";
 
 // Fake customer data, generated from a fixed seed so every run and replay sees the same rows.
 // Emails use example.com and phone numbers use the reserved 555-01xx range.
@@ -44,7 +44,10 @@ export function createCustomerDb(): DatabaseSync {
       `2025-${String(1 + Math.floor(rand() * 12)).padStart(2, "0")}-${String(1 + Math.floor(rand() * 28)).padStart(2, "0")}`,
     );
   }
-  db.exec("PRAGMA query_only = ON");
+  // db_query hands this connection model-written SQL. `PRAGMA query_only` alone can be switched
+  // off by the query itself, so an authorizer allows only reads: no writes, PRAGMA, or ATTACH.
+  const reads = new Set([constants.SQLITE_SELECT, constants.SQLITE_READ, constants.SQLITE_FUNCTION, constants.SQLITE_RECURSIVE]);
+  db.setAuthorizer((action) => (reads.has(action) ? constants.SQLITE_OK : constants.SQLITE_DENY));
   return db;
 }
 

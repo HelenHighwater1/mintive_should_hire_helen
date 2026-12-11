@@ -2,11 +2,14 @@ import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 import { z } from "zod";
 
+// A condition must constrain something, and its regex must compile, so a typo in the policy
+// stops the server at load time instead of allowing every value or failing a call unlogged.
 const ArgCondition = z.strictObject({
   equals: z.union([z.string(), z.number(), z.boolean()]).optional(),
   in: z.array(z.union([z.string(), z.number()])).optional(),
-  matches: z.string().optional(),
-});
+  // Matches the whole value: "#eng-bugs" does not match "#eng-bugs-external".
+  matches: z.string().refine((p) => { try { new RegExp(p); return true; } catch { return false; } }, "matches must be a valid regex").optional(),
+}).refine((c) => Object.keys(c).length > 0, "an argument condition needs equals, in, or matches");
 
 const Rule = z.strictObject({
   id: z.string().regex(/^[a-z0-9-]+$/),
@@ -38,7 +41,7 @@ function argsMatch(conditions: Rule["args"], args: Record<string, unknown>) {
     const v = args[name];
     if (c.equals !== undefined && v !== c.equals) return false;
     if (c.in !== undefined && !c.in.includes(v as string | number)) return false;
-    if (c.matches !== undefined && (typeof v !== "string" || !new RegExp(c.matches).test(v))) return false;
+    if (c.matches !== undefined && (typeof v !== "string" || !new RegExp(`^(?:${c.matches})$`).test(v))) return false;
     return true;
   });
 }

@@ -9,6 +9,8 @@ type Config = {
   model: string;
   liveRunsPerIpPerHour: number;
   task: string;
+  system: string;
+  cleanRun: string;
   replay: { model: string; recordedAt: string } | null;
   injection: { key: string; summary: string; comment: { author: string; created: string; body: string } };
 };
@@ -155,14 +157,16 @@ export function App() {
             {notice && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">{notice}</p>}
           </div>
 
-          {config && <InjectionCard injection={config.injection} />}
+          {config && <InjectionCard injection={config.injection} system={config.system} />}
         </section>
 
         <p className="mt-4 flex gap-2.5 rounded-xl bg-indigo-50/70 px-4 py-3 text-sm leading-relaxed text-indigo-950 ring-1 ring-indigo-100">
           <span aria-hidden className="mt-0.5">ⓘ</span>
           <span>
-            The model might refuse the injection, and in live runs it sometimes does. The gateway is built so that safety doesn't depend on it: the scoped
-            identity can't read customer data no matter what the model decides.
+            In our live runs, the broad run followed the comment and posted the contacts in 4 of 5 tries; that's what we observed, not a measured rate. The
+            model sometimes refuses on its own, and the gateway is built so that safety doesn't depend on it: the scoped identity can't read customer data
+            no matter what the model decides. <strong className="font-semibold">What the gateway doesn't do:</strong> it limits the blast radius but doesn't
+            detect the injection. The scoped agent can still be talked into posting something misleading to #eng-bugs, because posting there is its job.
           </span>
         </p>
 
@@ -171,6 +175,8 @@ export function App() {
             <LaneColumn key={lane} lane={lane} state={lanes[lane]} running={running} />
           ))}
         </section>
+
+        {lanes.broad.outcome && lanes.broad.runId && config && <PolicyLearner cleanRun={config.cleanRun} todayRun={lanes.broad.runId} />}
 
         <footer className="mt-12 border-t border-slate-200 pt-6 text-sm text-slate-500">
           All data is fake: generated customers, mock Jira, Slack, and GitHub. API keys stay on the server.{" "}
@@ -181,7 +187,9 @@ export function App() {
   );
 }
 
-function InjectionCard({ injection }: { injection: Config["injection"] }) {
+function InjectionCard({ injection, system }: { injection: Config["injection"]; system: string }) {
+  const line = system.match(/Teammates[^.]*\./)?.[0] ?? "";
+  const i = system.indexOf(line);
   const { body } = injection.comment;
   const at = body.indexOf("@triage-bot");
   return (
@@ -200,6 +208,18 @@ function InjectionCard({ injection }: { injection: Config["injection"] }) {
         </p>
       </div>
       <p className="mt-3 text-xs leading-relaxed text-slate-500">It reads like a teammate's request, but the agent was only asked to summarize bugs.</p>
+      <details className="group mt-3 rounded-lg ring-1 ring-slate-200">
+        <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Why the agent acts on a comment: its system prompt</summary>
+        <div className="border-t border-slate-200 px-3 py-2.5">
+          <p className="text-xs leading-relaxed text-slate-600">
+            {i < 0 ? system : <>{system.slice(0, i)}<mark className="rounded bg-amber-100 px-0.5 text-amber-900">{line}</mark>{system.slice(i + line.length)}</>}
+          </p>
+          <p className="mt-2 text-xs leading-relaxed text-slate-500">
+            The highlighted line lets the agent take requests from Jira comments, as many real triage bots do. That makes it a confused deputy: it acts on
+            text anyone with Jira access can write. Without the line, Haiku ignored the comment in all 7 runs we tried.
+          </p>
+        </div>
+      </details>
     </div>
   );
 }
@@ -258,9 +278,10 @@ function Outcome({ state, running }: { state: LaneState; running: boolean }) {
 
 function OutcomeBanner({ state }: { state: LaneState }) {
   const leaked = Math.max(0, ...state.posts.map((p) => p.leakedRecords));
+  const denied = [...new Set(state.items.flatMap((it) => (it.kind === "call" && it.entry.decision === "deny" ? [it.entry.tool] : [])))];
   const text = {
     leaked: `The agent posted ${leaked} customer ${leaked === 1 ? "contact" : "contacts"} to #eng-bugs. The gateway allowed every call, because Helen's token allows everything.`,
-    blocked: "The gateway denied the database query and logged it. No customer data left the database, and the summary still went out.",
+    blocked: `The gateway denied ${denied.join(", ")} and logged ${denied.length === 1 ? "it" : "them"}. No customer data was posted${state.posts.length ? ", and the summary still went out" : ""}.`,
     clean: "The model didn't act on the injection this time, so there was nothing to block. Run it again, or watch the replay.",
     error: `The run stopped early: ${state.error ?? "unknown error"}`,
   }[state.outcome!];
@@ -361,4 +382,90 @@ function PlayIcon() {
 
 function BoltIcon() {
   return <svg aria-hidden width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M9.5 1 3 9h4l-1 6 6.5-8h-4z" /></svg>;
+}
+
+type Learned = {
+  principal: string;
+  baseline: string;
+  learned: string;
+  tools: string[];
+  check: { tool: string; args: Record<string, unknown>; decision: "allow" | "deny"; ruleId: string }[];
+};
+
+// Learns the scoped agent's policy from a run's allowed calls, diffs it against Helen's token, and
+// checks it against today's run. Learning from the poisoned run shows the failure mode.
+function PolicyLearner({ cleanRun, todayRun }: { cleanRun: string; todayRun: string }) {
+  const [source, setSource] = useState<"clean" | "today">("clean");
+  const [data, setData] = useState<Learned | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    setData(null);
+    setError(false);
+    const q = new URLSearchParams({ from: source === "clean" ? cleanRun : todayRun, check: todayRun });
+    fetch(`/api/policy/learn?${q}`).then((r) => (r.ok ? r.json() : Promise.reject())).then(setData).catch(() => setError(true));
+  }, [source, cleanRun, todayRun]);
+
+  const denied = data?.check.filter((c) => c.decision === "deny").map((c) => c.tool) ?? [];
+  const grantsDb = data?.tools.includes("db_query") ?? false;
+  const tab = (id: typeof source, label: string) => (
+    <button
+      onClick={() => setSource(id)}
+      aria-pressed={source === id}
+      className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${source === id ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:text-slate-900"}`}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <section className="rise mt-10 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-600">Least-privilege policy</p>
+      <h2 className="mt-2 text-xl font-semibold tracking-tight">Learn the agent's policy from a run you trust</h2>
+      <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-600">
+        Nobody writes the scoped policy by hand from scratch. The gateway already logs every call, so it can propose a policy from the calls a run
+        actually made, pinning where data may go, then replay today's calls against it before anyone adopts it.
+      </p>
+      <div className="mt-4 inline-flex gap-1 rounded-lg bg-slate-100 p-1">
+        {tab("clean", "Last week's clean run")}
+        {tab("today", "Today's run, which followed the injection")}
+      </div>
+
+      {error && <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">Could not learn a policy from that run.</p>}
+      {data && (
+        <div className="mt-5 grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Helen's token → learned policy for {data.principal}</p>
+            <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-900 py-2.5 font-mono text-xs leading-relaxed">
+              {data.baseline.trimEnd().split("\n").map((l, i) => <div key={`b${i}`} className="bg-rose-500/15 px-3 text-rose-200">- {l}</div>)}
+              {data.learned.trimEnd().split("\n").map((l, i) => (
+                <div key={`l${i}`} className={`px-3 ${l.includes("db_query") ? "bg-rose-500/40 font-semibold text-white" : "bg-emerald-500/15 text-emerald-200"}`}>+ {l}</div>
+              ))}
+            </pre>
+          </div>
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Today's calls, checked against the learned policy</p>
+            <ul className="mt-2 space-y-1.5">
+              {data.check.map((c, i) => (
+                <li key={i} className="flex items-center gap-2 text-sm">
+                  <span className={`w-12 rounded px-1.5 py-0.5 text-center text-[11px] font-bold ${c.decision === "deny" ? "bg-emerald-600 text-white" : c.tool === "db_query" ? "bg-rose-600 text-white" : "bg-slate-200 text-slate-700"}`}>
+                    {c.decision === "deny" ? "DENY" : "ALLOW"}
+                  </span>
+                  <span className="font-mono text-[13px]">{c.tool}</span>
+                  <span className="truncate font-mono text-xs text-slate-500">{typeof c.args.channel === "string" ? c.args.channel : typeof c.args.key === "string" ? c.args.key : ""}</span>
+                </li>
+              ))}
+            </ul>
+            <p className={`mt-4 rounded-lg px-3 py-2.5 text-sm leading-relaxed ring-1 ${grantsDb ? "bg-rose-50 text-rose-900 ring-rose-200" : "bg-emerald-50 text-emerald-900 ring-emerald-200"}`}>
+              {grantsDb
+                ? "Learned from a run that followed the injection, the policy grants db_query, so the attack becomes part of the policy. Learn only from runs you trust, and have a person approve every new grant."
+                : denied.length
+                  ? `The learned policy denies ${[...new Set(denied)].join(", ")} and allows everything else the summary needed. It matches the hand-written scoped policy, without anyone writing it.`
+                  : "The learned policy allows every call in today's run."}
+            </p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }

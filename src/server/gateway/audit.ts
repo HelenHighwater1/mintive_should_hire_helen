@@ -79,6 +79,9 @@ export class AuditLog {
 // Earlier clean runs, so "first use" means something: the bug summarizer has used Jira, GitHub,
 // and Slack before but never the database, while Helen queries the database routinely. The first
 // week is the baseline of normal behavior, so it raises no first-use flags.
+// The bug summarizer's most recent clean run in the seeded history: a run to learn a policy from.
+export const LAST_CLEAN_RUN = "history-2026-11-27-bug-summarizer";
+
 export function seedHistory(log: AuditLog) {
   if (!log.isEmpty()) return;
   const day = (n: number, h: number) => new Date(Date.UTC(2026, 10, n, h, 5)).toISOString();
