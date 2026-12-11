@@ -1,5 +1,5 @@
 # Fly.io deployment. API keys are Fly secrets (fly secrets set), never values in this file.
-app = "helen-mcp-gateway-demo"
+app = "mintive-should-hire-helen"
 primary_region = "sjc"
 
 [build]
